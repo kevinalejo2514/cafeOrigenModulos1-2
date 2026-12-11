@@ -1,0 +1,30 @@
+# Perfil exclusivo de pruebas automatizadas (src/test/resources).
+# Ejecuta Flyway (V1__init_schema.sql) + Hibernate ddl-auto: validate contra H2 en modo MySQL
+# para verificar en cada "mvn test" que las migraciones SQL y las entidades JPA coinciden exactamente.
+spring:
+  datasource:
+    url: jdbc:h2:mem:ruta_origen_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  flyway:
+    enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+app:
+  security:
+    jwt-secret: VGVzdE9ubHlKd3RTZWNyZXRLZXlSdXRhT3JpZ2VuUXVpbmRpbzIwMjZTRU5B
+    jwt-expiration-ms: 3600000
+    max-intentos-fallidos: 5
+    minutos-bloqueo: 10
+    minutos-token-recuperacion: 30
+  cors:
+    allowed-origins: http://localhost:5173
+  admin-inicial:
+    habilitado: true
+    nombre-completo: Administrador Pruebas
+    correo: admin@rutaorigenquindio.com
+    password: TestAdminPassword2026*
