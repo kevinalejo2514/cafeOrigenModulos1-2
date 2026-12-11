@@ -1,0 +1,30 @@
+# Maven build outputs
+target/
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+
+# Variables de entorno y secretos locales (NUNCA subir a Git)
+.env
+.env.*
+!.env.example
+
+# IDEs y editores
+.vscode/
+.idea/
+*.iml
+*.iws
+*.ipr
+.classpath
+.project
+.settings/
+
+# Logs, guias locales de estudio, PDFs y archivos temporales
+*.pdf
+GUIA_CAJA_BLANCA_*.md
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
