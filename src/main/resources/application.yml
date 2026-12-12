@@ -1,6 +1,8 @@
 spring:
   application:
     name: ruta-origen-quindio-api
+  config:
+    import: optional:file:.env[.properties]
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:h2}
   jpa:
