@@ -156,34 +156,4 @@ mvn clean test
 mvn test -Dtest=SesionControllerIntegrationTest
 ```
 
-## 5. Evidencias de las pruebas realizadas
 
-Al ejecutar la suite con `mvn test`, Maven Surefire genera los reportes detallados de cada prueba en la ruta local `target/surefire-reports/`.
-
-Entre los archivos generados se encuentran `TEST-<NombreDeLaPrueba>.xml` y `<NombreDeLaPrueba>.txt`. Estos reportes indican, para cada clase de prueba, la cantidad de pruebas ejecutadas, fallos, errores y pruebas omitidas. Por ejemplo:
-
-```text
-Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
-```
-
-Esta carpeta se genera en el equipo que ejecuta la suite y no se publica en el repositorio, porque `target/` contiene artefactos de compilación temporales.
-
-### Resultado de la última ejecución
-
-La suite se ejecutó el **10 de diciembre de 2026** con el perfil `test`, base de datos H2 en memoria y Flyway aplicando la migración `V1__init_schema.sql`.
-
-```text
-Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
-BUILD SUCCESS
-```
-
-| Clase de prueba | Pruebas ejecutadas | Resultado |
-| :--- | ---: | :--- |
-| `ContrasenaControllerIntegrationTest` | 1 | Exitosa |
-| `PaginaInicioControllerIntegrationTest` | 1 | Exitosa |
-| `SesionControllerIntegrationTest` | 2 | Exitosas |
-| `AdminTuristaControllerIntegrationTest` | 1 | Exitosa |
-| `PerfilTuristaControllerIntegrationTest` | 1 | Exitosa |
-| `RegistroTuristaControllerIntegrationTest` | 1 | Exitosa |
-
-La evidencia detallada de Surefire queda disponible después de ejecutar la suite en `target/surefire-reports/`.
