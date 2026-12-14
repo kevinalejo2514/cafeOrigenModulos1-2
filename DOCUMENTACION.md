@@ -4,6 +4,41 @@ Backend REST desarrollado en **Java 21** y **Spring Boot 3.5** para la entrega d
 
 ---
 
+## Descripción del recurso
+
+La **API Ruta de Origen Quindío** es el backend REST del proyecto formativo homónimo. Expone en un único servicio las funcionalidades de dos módulos:
+
+| Módulo | Alcance | Qué resuelve |
+| :--- | :--- | :--- |
+| **M01 — Gestión de Inicio** | Acceso y sesión | Página de inicio pública, autenticación con JWT, cierre de sesión con revocación y gestión de contraseñas (cambio y recuperación temporal) |
+| **M02 — Gestión de Turistas** | Cuentas de visitantes | Registro público, consulta y edición del perfil propio, eliminación de cuenta y administración paginada por parte del rol `ADMIN` |
+
+El recurso central del dominio es el **turista**: una cuenta con rol `TURISTA` que se registra por sí misma, inicia sesión, mantiene su perfil actualizado y puede solicitar la eliminación de sus datos. El rol `ADMIN` administra esas cuentas (consulta paginada, detalle y activación/inactivación), pero no las crea ni las elimina.
+
+### Modelo de datos
+
+El esquema lo administra **Flyway** con la migración `V1__init_schema.sql` y Hibernate lo valida (`ddl-auto: validate`):
+
+| Tabla | Propósito | Restricciones principales |
+| :--- | :--- | :--- |
+| `usuarios` | Cuentas de turistas y administradores | `uk_usuarios_correo` (correo único); `rol` (`TURISTA`/`ADMIN`); `estado` (`ACTIVO`/`INACTIVO`); `intentos_fallidos` y `bloqueado_hasta` para el bloqueo temporal |
+| `tokens_revocados` | Tokens JWT invalidados al cerrar sesión | `uk_tokens_revocados_hash` (SHA-256 del token); `expira_en` permite depurar los ya vencidos |
+| `tokens_recuperacion` | Tokens temporales de recuperación de contraseña | `uk_tokens_recuperacion_token`; `usado` impide la reutilización; clave foránea a `usuarios` con `ON DELETE CASCADE` |
+
+### Ciclo de vida del recurso
+
+1. **Registro** — `POST /api/v1/turistas/registro` crea la cuenta con rol `TURISTA` y estado `ACTIVO`.
+2. **Inicio de sesión** — `POST /api/v1/inicio/sesion/login` valida credenciales y devuelve un JWT de 1 hora. Tras 5 intentos fallidos consecutivos la cuenta se bloquea 10 minutos (`423`).
+3. **Uso autenticado** — el token viaja en `Authorization: Bearer <token>`; `GET` y `PUT /api/v1/turistas/mi-perfil` operan únicamente sobre la cuenta del token.
+4. **Cierre de sesión** — `POST /api/v1/inicio/sesion/logout` registra el token en `tokens_revocados`.
+5. **Eliminación** — `DELETE /api/v1/turistas/mi-perfil` borra físicamente la cuenta, previa confirmación de la contraseña (Ley 1581 de protección de datos).
+
+### Límites del alcance
+
+Esta entrega cubre **M01 y M02**. Los accesos a `directorio`, `rutas` y `novedades` que devuelve la página de inicio son enlaces informativos a funcionalidades de módulos posteriores: no están implementados en esta versión.
+
+---
+
 ## Arquitectura y separación de responsabilidades
 
 Para cumplir el principio de responsabilidad única y evitar que un fallo en una funcionalidad afecte las pruebas de las demás, cada módulo se divide en **controladores y servicios independientes** dentro de `src/main/java/com/rutaorigen/quindio/`:
@@ -142,6 +177,42 @@ Las respuestas se generan en los controladores, Spring Security y `GlobalExcepti
 | `423 Locked` | Cuenta bloqueada | Se superan los intentos de inicio de sesión permitidos y la cuenta permanece bloqueada temporalmente. |
 | `500 Internal Server Error` | Error interno | Ocurre una excepción no controlada al procesar la solicitud. |
 
+### Código HTTP por endpoint
+
+La tabla anterior describe cada código en general. Esta la traduce a los endpoints concretos de la API y a la situación que lo provoca.
+
+| Código | Endpoint | Situación que lo provoca |
+| :--- | :--- | :--- |
+| `200` | `GET /api/v1/inicio` | Consulta pública correcta (no requiere token) |
+| `200` | `POST /api/v1/inicio/sesion/login` | Credenciales válidas y cuenta en estado `ACTIVO` |
+| `200` | `POST /api/v1/inicio/sesion/logout` | Token válido, revocado correctamente |
+| `200` | `POST /api/v1/inicio/contrasena/recuperacion/solicitar` | Correo registrado; se genera el token temporal |
+| `200` | `POST /api/v1/inicio/contrasena/recuperacion/confirmar` | Token vigente y no usado |
+| `200` | `PUT /api/v1/inicio/contrasena` | Token válido y contraseña actual correcta |
+| `200` | `GET` / `PUT /api/v1/turistas/mi-perfil` | Token de rol `TURISTA` sobre su propia cuenta |
+| `200` | `DELETE /api/v1/turistas/mi-perfil` | Contraseña confirmada; cuenta eliminada |
+| `200` | `GET /api/v1/admin/turistas` | Token de rol `ADMIN`; listado paginado |
+| `200` | `GET /api/v1/admin/turistas/{id}` | Token `ADMIN` y turista existente |
+| `200` | `PATCH /api/v1/admin/turistas/{id}/estado` | Token `ADMIN`; estado actualizado |
+| `201` | `POST /api/v1/turistas/registro` | Cuenta de turista creada |
+| `400` | `POST /api/v1/turistas/registro` | Nombre fuera de 3–120 caracteres, correo inválido o contraseña sin letras y números |
+| `400` | `POST /api/v1/inicio/sesion/login` | Cuerpo JSON malformado o campos obligatorios ausentes/inválidos |
+| `400` | `PUT /api/v1/inicio/contrasena`, `POST .../recuperacion/confirmar` | Campos obligatorios ausentes o nueva contraseña que no cumple el patrón |
+| `400` | `GET /api/v1/admin/turistas` | `sort` con campo inexistente, `estado` con valor no válido o tipo incorrecto en un parámetro |
+| `401` | Cualquier endpoint protegido | Token ausente, inválido, expirado o revocado |
+| `401` | `POST /api/v1/inicio/sesion/login` | Credenciales incorrectas |
+| `403` | `GET` / `PATCH /api/v1/admin/**` | Token válido pero de rol `TURISTA` |
+| `403` | `/api/v1/turistas/mi-perfil` | Token válido pero de rol `ADMIN` |
+| `404` | Cualquier ruta no registrada | Ruta inexistente (`/api/v1/no-existe`) |
+| `404` | `GET /api/v1/admin/turistas/{id}` | El ID no existe o no corresponde a un turista |
+| `405` | `POST /api/v1/inicio/sesion/login` | Verbo distinto de `POST` (por ejemplo `DELETE`) |
+| `409` | `POST /api/v1/turistas/registro` | Correo ya registrado (restricción única `uk_usuarios_correo`) |
+| `409` | `POST /api/v1/inicio/contrasena/recuperacion/confirmar` | Token ya usado o vencido |
+| `415` | Endpoints con cuerpo JSON | `Content-Type` distinto de `application/json` |
+| `423` | `POST /api/v1/inicio/sesion/login` | 5 intentos fallidos consecutivos: bloqueo temporal de 10 minutos |
+| `423` | `POST /api/v1/inicio/sesion/login` | Cuenta con estado `INACTIVO` (inactivada por un administrador) |
+| `500` | Cualquier endpoint | Excepción no controlada al procesar la solicitud |
+
 ---
 
 ## 6. Pruebas automatizadas y evidencias
@@ -156,4 +227,70 @@ mvn clean test
 mvn test -Dtest=SesionControllerIntegrationTest
 ```
 
+---
 
+## 7. Evidencias de las pruebas realizadas
+
+### Entorno de ejecución
+
+| Dato | Valor |
+| :--- | :--- |
+| Fecha y hora | 14 de diciembre de 2026, 11:16 (UTC-5) |
+| Comando | `mvn -B test` |
+| Maven | 3.9.16 |
+| JDK | 25.0.4.1 (compilación con `java.version=21`) |
+| Perfil | `test` (`src/test/resources/application-test.yml`) |
+| Base de datos | H2 en memoria, modo MySQL (`MODE=MySQL`) |
+| Esquema | Flyway `V1__init_schema.sql` + Hibernate `ddl-auto: validate` |
+
+### Resultado global
+
+```text
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] BUILD SUCCESS
+[INFO] Total time:  24.677 s
+```
+
+### M01 — Gestión de Inicio
+
+| Clase de prueba | Caso cubierto | Pruebas | Resultado | Tiempo |
+| :--- | :--- | ---: | :--- | ---: |
+| `PaginaInicioControllerIntegrationTest` | Página pública, `/v3/api-docs` y `404` en rutas inexistentes | 1 | PASS | 0,538 s |
+| `SesionControllerIntegrationTest` | Login JWT de 1 hora, logout con revocación, `405`, `400`, `415`, `401` y bloqueo `423` | 2 | PASS | 0,800 s |
+| `ContrasenaControllerIntegrationTest` | Recuperación temporal, cambio autenticado, `409` al reutilizar el token y `401` con token revocado | 1 | PASS | 13,17 s |
+
+### M02 — Gestión de Turistas
+
+| Clase de prueba | Caso cubierto | Pruebas | Resultado | Tiempo |
+| :--- | :--- | ---: | :--- | ---: |
+| `RegistroTuristaControllerIntegrationTest` | Contraseña inválida `400`, creación `201` y correo duplicado `409` | 1 | PASS | 0,121 s |
+| `PerfilTuristaControllerIntegrationTest` | `401` sin token, consulta, edición y eliminación confirmando contraseña | 1 | PASS | 0,548 s |
+| `AdminTuristaControllerIntegrationTest` | `403` con rol `TURISTA`, listado paginado con filtro, detalle, `sort` inválido `400` y cambio de estado | 1 | PASS | 0,514 s |
+
+### Salida por clase (Surefire)
+
+```text
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- ContrasenaControllerIntegrationTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- PaginaInicioControllerIntegrationTest
+Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 -- SesionControllerIntegrationTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- AdminTuristaControllerIntegrationTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- PerfilTuristaControllerIntegrationTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- RegistroTuristaControllerIntegrationTest
+```
+
+### Cómo reproducir la evidencia
+
+```powershell
+mvn -B test
+```
+
+Surefire deja el detalle por clase en `target/surefire-reports/` (`TEST-<Clase>.xml` y `<Clase>.txt`). Esa carpeta no se versiona: `target/` contiene artefactos de compilación temporales.
+
+### Límites de esta verificación
+
+- Las pruebas se ejecutan con **H2 en modo MySQL**, no contra un MySQL 8 real. La coherencia del esquema se comprueba con `ddl-auto: validate`, no con un motor MySQL en funcionamiento.
+- No se incluye evidencia de Swagger UI en navegador: se valida la especificación por HTTP (`/v3/api-docs`), no la interfaz gráfica.
+- No se han ejecutado pruebas de carga ni de concurrencia, por ejemplo sobre el contador de intentos fallidos.
